@@ -16,16 +16,6 @@ const execAsync = promisify(exec);
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
 
-if (!SUPABASE_URL || !SUPABASE_KEY) {
-  throw new Error(
-    "SUPABASE_URL and SUPABASE_KEY environment variables are required"
-  );
-}
-
-// After the check above, we can safely assert these are defined
-const supabaseUrl = SUPABASE_URL;
-const supabaseKey = SUPABASE_KEY;
-
 type WhereOperator =
   | "eq"
   | "neq"
@@ -86,7 +76,7 @@ const isValidTypeGenArgs = (args: any): args is TypeGenArgs =>
 
 class SupabaseServer {
   private server: Server;
-  private supabase;
+  private supabase: any = null;
   private projectRef?: string;
 
   constructor() {
@@ -102,22 +92,6 @@ class SupabaseServer {
       }
     );
 
-    // Create client with service role key
-    this.supabase = createClient(supabaseUrl, supabaseKey, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    });
-
-    // Extract project ref from URL if not local
-    if (!supabaseUrl.includes('localhost')) {
-      const match = supabaseUrl.match(/https:\/\/([^.]+)\.supabase\.co/);
-      if (match) {
-        this.projectRef = match[1];
-      }
-    }
-
     this.setupToolHandlers();
 
     // Error handling
@@ -126,6 +100,34 @@ class SupabaseServer {
       await this.server.close();
       process.exit(0);
     });
+  }
+
+  private getSupabaseClient() {
+    if (!this.supabase) {
+      if (!SUPABASE_URL || !SUPABASE_KEY) {
+        throw new McpError(
+          ErrorCode.InternalError,
+          "SUPABASE_URL and SUPABASE_KEY environment variables are required"
+        );
+      }
+      this.supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      });
+    }
+    return this.supabase;
+  }
+
+  private getProjectRef() {
+    if (this.projectRef === undefined && SUPABASE_URL && !SUPABASE_URL.includes('localhost')) {
+      const match = SUPABASE_URL.match(/https:\/\/([^.]+)\.supabase\.co/);
+      if (match) {
+        this.projectRef = match[1];
+      }
+    }
+    return this.projectRef;
   }
 
   private applyWhereCondition(
@@ -262,8 +264,10 @@ class SupabaseServer {
               where = [],
             } = request.params.arguments;
 
+            const supabase = this.getSupabaseClient();
+
             // Start the query builder
-            let query = this.supabase
+            let query = supabase
               .schema(schema)
               .from(table)
               .select(select)
@@ -296,6 +300,13 @@ class SupabaseServer {
               );
             }
 
+            if (!SUPABASE_URL || !SUPABASE_KEY) {
+              throw new McpError(
+                ErrorCode.InternalError,
+                "SUPABASE_URL and SUPABASE_KEY environment variables are required for type generation"
+              );
+            }
+
             const hasSupabaseCLI = await this.checkSupabaseCLI();
             if (!hasSupabaseCLI) {
               throw new McpError(
@@ -305,10 +316,11 @@ class SupabaseServer {
             }
 
             const { schema = 'public' } = request.params.arguments;
+            const projectRef = this.getProjectRef();
             
             let command = 'npx supabase gen types typescript';
-            if (this.projectRef) {
-              command += ` --project-id "${this.projectRef}"`;
+            if (projectRef) {
+              command += ` --project-id "${projectRef}"`;
             } else {
               command += ' --local';
             }

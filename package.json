@@ -1,11 +1,10 @@
 {
-  "name": "supabase-server",
+  "name": "@iflow-mcp/nighttrek-supabase-mcp",
   "version": "0.1.0",
   "description": "A MCP server for developing on supabase",
-  "private": true,
   "type": "module",
   "bin": {
-    "supabase-server": "./build/index.js"
+    "iflow-mcp-nighttrek-supabase-mcp": "./build/index.js"
   },
   "files": [
     "build"
